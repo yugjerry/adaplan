@@ -1,0 +1,23 @@
+Package: adaplan
+Title: Adaptive Sample Splitting for Large-Scale Testing of Composite Hypotheses
+Version: 1.0.0
+Authors@R: c(
+    person("Yu", "Gui", email = "yugui@wharton.upenn.edu",
+           role = c("aut", "cre", "cph")),
+    person("Michal", "Engelman", role = c("aut", "cph")),
+    person("Pamela", "Herd", role = c("aut", "cph")),
+    person("Kamil", "Sicinski", role = c("aut", "cph")),
+    person("Dylan", "Small", role = c("aut", "cph")),
+    person("Zhimei", "Ren", role = c("aut", "cph")))
+Description: Implements adaptive sample splitting for multiple testing of
+    composite null hypotheses. A stopping rule determines when to end
+    pilot screening and test the retained hypotheses on the confirmatory
+    set with a Bonferroni correction. Supports matched designs, Gaussian
+    means, partial conjunction, M-statistics and U-statistics. See Gui et al. (2026)
+    <https://arxiv.org/abs/2612.44988>.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports: graphics, nnls, stats, withr
+Suggests: knitr, rmarkdown
+VignetteBuilder: knitr

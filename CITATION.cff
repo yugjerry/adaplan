@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: "If you use AdaPlan in your research, please cite the arXiv preprint below."
+type: software
+title: "adaplan: Adaptive Sample Splitting for Large-Scale Testing of Composite Hypotheses"
+version: "1.0.0"
+license: MIT
+repository-code: "https://github.com/yugjerry/adaplan"
+authors:
+  - family-names: Gui
+    given-names: Yu
+    email: yugui@wharton.upenn.edu
+  - family-names: Engelman
+    given-names: Michal
+  - family-names: Herd
+    given-names: Pamela
+  - family-names: Sicinski
+    given-names: Kamil
+  - family-names: Small
+    given-names: Dylan
+  - family-names: Ren
+    given-names: Zhimei
+preferred-citation:
+  type: unpublished
+  title: Adaptive sample splitting for large-scale testing of composite hypotheses
+  year: 2026
+  url: https://arxiv.org/abs/2612.44988
+  authors:
+    - family-names: Gui
+      given-names: Yu
+    - family-names: Engelman
+      given-names: Michal
+    - family-names: Herd
+      given-names: Pamela
+    - family-names: Sicinski
+      given-names: Kamil
+    - family-names: Small
+      given-names: Dylan
+    - family-names: Ren
+      given-names: Zhimei

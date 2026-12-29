@@ -1,0 +1,9 @@
+body { line-height: 1.62; }
+.navbar-brand { font-weight: 700; letter-spacing: -.025em; }
+main h1, main h2 { letter-spacing: -.025em; font-weight: 650; }
+main h2 { margin-top: 1.6em; }
+main th { color: #163141; }
+main td { vertical-align: top; font-variant-numeric: tabular-nums; }
+main blockquote { background: #f2f8f6; border-left: .25rem solid #006e63; padding: .8rem 1rem; }
+main blockquote > :last-child { margin-bottom: 0; }
+main img { height: auto; max-width: 100%; }

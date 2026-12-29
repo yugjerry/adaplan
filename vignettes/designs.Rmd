@@ -1,0 +1,233 @@
+---
+title: "One AdaPlan interface for four study designs"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{One AdaPlan interface for four study designs}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE, purl=FALSE}
+knitr::opts_chunk$set(comment = NA)
+```
+
+Use `adaplan(data, tests, ...)` to select hypotheses on a pilot sample and test them once on the remaining observations.
+The study design determines which test to use.
+Every hypothesis in the family shares the same split.
+
+The examples use synthetic data.
+For your own analysis, choose the design and seed before examining the outcomes and keep all measurements from each independent unit together.
+
+| Scientific question | Data | Test specification |
+| --- | --- | --- |
+| Does a mean exceed zero? | One outcome per column | `gaussian_test(known_sd = 1)` for a known unit standard deviation (SD). Omit `tests` for a Student t-test. |
+| Is the mean positive in both studies? | Two matrices with the same outcomes | `pch_test()` |
+| Is there a difference within pairs? | Treated-minus-control differences | `matched_test()` |
+| Is the slope positive in the direction chosen by the pilot? | A gap and high-minus-low differences | `dose_test("gap")` |
+
+## Choose how fast the pilot grows
+
+The default `step = 0.02` adds two percentage points of the full sample between candidate splits.
+With 400 rows, the pilot starts at 40 and advances by eight rows up to 320.
+Use `adaplan(Y, gaussian_test(), step = 0.05, seed = 42)` for 20-row increments on this sample.
+For multiple studies, calculate the increment from the number of rows in each study.
+For matched data, use the original number of pairs, even if some outcomes are missing.
+
+AdaPlan rounds each cumulative target up to a whole row, restricts it to feasible sizes and removes duplicates.
+The final increment can be shorter to reach the 80% target.
+To choose a different range or specify exact row counts, supply `grid` in place of `step`.
+Compare `fit$settings$grid` with `fit$checkpoints` to see which candidate sizes the pilot reached.
+
+The pilot starts with a warm-up for exploration.
+With the default `warmup = 0.1`, the first 10% of the rows form a warm-up pilot that fixes the data-dependent test directions.
+AdaPlan makes no stopping decision on the warm-up pilot and starts deciding at the next candidate size.
+Set `warmup = 0` to make the first candidate size a decision step.
+
+## Replication across studies
+
+Suppose two independent studies each measure the same 12 outcomes on 120 participants.
+We want to identify outcomes with positive population means in both studies.
+Only the first two outcomes meet this criterion.
+Each of the other ten has a positive mean in just one study.
+Each outcome counts as one hypothesis, with one measurement per study, called a *view*.
+In this example, the population SD is known to be one in both studies.
+
+```{r pch-data}
+library(adaplan)
+set.seed(2)
+study <- function(mu) {
+  y <- sweep(matrix(rnorm(120 * 12), 120, 12), 2, mu, "+")
+  colnames(y) <- paste0("outcome_", seq_len(12))
+  y
+}
+east <- study(c(0.5, 0.4, rep(c(0.3, -0.3), 5)))
+west <- study(c(0.4, 0.5, rep(c(-0.3, 0.3), 5)))
+studies <- list(east = east, west = west)
+```
+
+The list names identify the studies.
+AdaPlan matches columns by name, so different column orders are fine if the names agree.
+If both matrices lack column names, it matches columns by position.
+You can also supply a numeric array indexed by observation, outcome and study.
+
+Rows must be independent within each study.
+The two studies use the same pilot size, but the participants in corresponding rows can be different people.
+
+```{r pch-fit}
+fit <- adaplan(studies, pch_test(), seed = 9)
+print(fit)
+print(fit$checkpoints, digits = 4)
+print(subset(fit$view_results, hypothesis == "outcome_9",
+             select = c(view, estimate, std_error, p_value)))
+```
+
+The first 12 participants per study form the warm-up pilot.
+At 34, AdaPlan predicts more discoveries by stopping than by continuing under either strategy.
+That leaves 86 participants per study for confirmation.
+
+For outcome 9, the confirmation mean is 0.344 in the east and −0.235 in the west.
+Both studies must support a positive mean to establish replication.
+The larger of the two p-values therefore determines the result for that outcome.
+AdaPlan applies the Bonferroni correction across the five selected outcomes.
+Use the confirmation rows to calculate each combined p-value before adjustment.
+
+```{r pch-pvalues}
+held <- fit$confirm_rows
+keep <- fit$results$selected
+study_p <- function(y) {
+  z <- colSums(y[held, keep, drop = FALSE]) / sqrt(length(held))
+  pnorm(z, lower.tail = FALSE)
+}
+joint_p <- pmax(study_p(east), study_p(west))
+stopifnot(all(abs(joint_p - fit$results$p_value[keep]) < 1e-12))
+```
+
+By default, `pch_test()` tests for a positive mean in every study.
+The pilot fits a joint prior to the study means across outcomes and uses joint probabilities to predict future discoveries.
+Every study must pass the screen, so strong evidence in one study cannot compensate for weak evidence in another.
+
+### Replication in a subset of studies
+
+For positive effects in at least two of three studies, use `pch_test(r = 2)`.
+For $J$ studies, multiply the $r$th smallest p-value by $J-r+1$ and cap the result at one.
+
+To see why this works, suppose the null is true.
+At least $J-r+1$ studies then have true nulls.
+Choose any subset of that many true nulls.
+If at least $r$ studies pass the adjusted threshold, at least one must belong to this subset.
+The Bonferroni bound on the subset justifies the combined p-value.
+
+```{r several}
+set.seed(41)
+three <- lapply(1:3, function(i) matrix(rnorm(120 * 6), 120, 6))
+two_of_three <- adaplan(three, pch_test(r = 2), seed = 8)
+two_of_three$results[c("hypothesis", "selected", "p_value", "rejected")]
+```
+
+### Combining replication and other tests
+
+A single table can contain measurements from independent sites alongside other outcomes.
+Name each hypothesis and list the site columns in a consistent order for each partial conjunction (PCH) test.
+Here the two site measurements have known unit SDs.
+The other hypotheses concern the mean change and the variance of a marker.
+
+```{r mixed}
+set.seed(61)
+wide <- data.frame(site_a = rnorm(120, 0.4), site_b = rnorm(120, 0.4),
+                   change = rnorm(120, 0.3), marker = rnorm(120))
+tests <- list(
+  replicated = pch_test(c("site_a", "site_b")),
+  improved = m_stat("change"),
+  spread = u_stat(function(a, b) (a$marker - b$marker)^2 / 2, null = 1)
+)
+mixed <- adaplan(wide, tests, seed = 7)
+mixed$results[c("hypothesis", "selected", "p_value", "p_adjusted")]
+```
+
+PCH hypotheses with the same number of views and the same replication requirement share a joint prior.
+Scalar tests share a separate prior.
+At each future split, AdaPlan forecasts the total number selected across both groups.
+At confirmation, it uses the actual total for the Bonferroni correction.
+
+## Gaussian means
+
+Suppose 400 participants each contribute 500 Gaussian measurements with known unit variance.
+Each column represents one outcome.
+For an unnamed matrix, AdaPlan labels the outcomes V1, V2 and so on.
+
+```{r gaussian}
+set.seed(123)
+mu <- c(seq(2, 3, length.out = 12), 0, rep(-5, 487)) / sqrt(400)
+Y <- sweep(matrix(rnorm(400 * 500), 400, 500), 2, mu, "+")
+means <- adaplan(Y, gaussian_test(), seed = 42)
+print(means)
+```
+
+Use `gaussian_test(columns = c("x", "y"), known_sd = 2)` to restrict the analysis to selected columns with a known common SD of two.
+When the SD is unknown, the default `adaplan(Y)` uses a separate Student t-test per column.
+
+## Matched pairs
+
+Use one row per matched pair and one column of treated-minus-control differences per outcome.
+Here we allow the odds of treatment to differ by a factor of up to two within a pair (`gamma = 2`).
+The default Huber score clips differences at one in absolute value.
+The first 20 pairs form the warm-up pilot and set each test direction.
+
+```{r matched}
+set.seed(31)
+D <- data.frame(speed = rnorm(200, -1), accuracy = rnorm(200, 0.9))
+paired <- adaplan(D, matched_test(gamma = 2), seed = 42)
+print(paired)
+```
+
+For differences without zeros or ties in absolute values, `matched_test(statistic = "signed_rank")` uses a degree-two signed-rank statistic.
+Signed ranks need at least four pairs on each side of the split.
+Both paired sensitivity tests use large-sample normal calibration.
+
+## Continuous exposures
+
+For each pair, subtract the lower exposure from the higher one to obtain a positive gap.
+Compute every outcome difference in the same order.
+The sensitivity bound for a pair is `gamma` raised to the power of its exposure gap, so the unit of exposure matters.
+
+The first pilot sets each test direction from the sign of the slope through the origin.
+AdaPlan screens the outcomes with Sens-Val ([Bekerman et al., 2026](https://doi.org/10.1093/biomet/asaf078)) and confirms the selected ones with a studentized test of the weak null.
+Outcomes can be missing for some pairs, and each test uses its complete pairs.
+
+```{r dose}
+set.seed(6)
+gap <- runif(140, 0.4, 1.9)
+dr <- matrix(rnorm(140 * 8), 140) +
+  outer(gap, c(0.45, -0.4, 0, 0, 0.05, -0.1, 0, 0.05))
+dr[seq(1, 140, 4), 2] <- NA_real_
+dr[seq(1, 140, 7), 3] <- NA_real_
+dr[1:14, 8] <- NA_real_
+pairs <- data.frame(gap, dr)
+dose <- adaplan(pairs, dose_test("gap"), seed = 9)
+print(subset(dose$results, selected,
+             select = c(hypothesis, n, estimate, p_adjusted, rejected)))
+```
+
+The warm-up pilot contains the first 14 pairs.
+Outcome X8 is missing throughout that pilot, so it remains ineligible.
+The estimate and standard error describe the raw slope.
+The p-value comes from a separate studentized score adjusted for hidden bias.
+The column `n` counts the complete pairs used at confirmation, 120 for X1 and 90 for X2.
+
+Run the dose family separately and omit `alpha_screen`.
+To supply the gaps separately and keep the same outcome names, use `adaplan(pairs[-1], dose_test(gap), seed = 9)`.
+
+## Reading a fitted result
+
+Use `fit$specifications` to review the test settings and `fit$checkpoints` to trace the decision.
+The indices in `fit$pilot_rows` and `fit$confirm_rows` identify the observations used at each stage.
+For partial conjunction, compare the study estimates in `fit$view_results` with the combined tests in `fit$results`.
+
+After installation, you can run all four examples in a separate R environment.
+
+```r
+source(system.file("examples", "designs.R", package = "adaplan"), local = new.env())
+```
+
+The shortcuts `adaplan_gaussian()`, `adaplan_matched()`, `adaplan_pch()` and `adaplan_dose()` all delegate to `adaplan()`.
+For example, `adaplan_pch(studies, seed = 9)` is equivalent to `adaplan(studies, pch_test(), seed = 9)`.

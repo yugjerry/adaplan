@@ -1,0 +1,10 @@
+bibentry(
+  bibtype = "Unpublished",
+  title = "Adaptive sample splitting for large-scale testing of composite hypotheses",
+  author = c(person("Yu", "Gui"), person("Michal", "Engelman"),
+             person("Pamela", "Herd"), person("Kamil", "Sicinski"),
+             person("Dylan", "Small"), person("Zhimei", "Ren")),
+  year = "2026",
+  note = "arXiv:2612.44988",
+  url = "https://arxiv.org/abs/2612.44988"
+)

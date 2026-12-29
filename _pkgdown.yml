@@ -1,0 +1,56 @@
+title: AdaPlan
+template:
+  bootstrap: 5
+  math-rendering: mathjax
+  bslib:
+    primary: "#006e63"
+    link-color: "#00665c"
+    navbar-light-brand-color: "#163141"
+    navbar-light-color: "#214353"
+    code-color: "#853c23"
+    headings-color: "#163141"
+    border-radius: "0.3rem"
+    pkgdown-nav-height: "4rem"
+home:
+  title: Adaptive sample splitting for large-scale testing of composite hypotheses
+  description: >
+    AdaPlan chooses how many observations to use for screening and
+    tests the selected hypotheses on the remaining observations.
+navbar:
+  structure:
+    left: [start, reference, articles]
+    right: [search]
+  components:
+    start:
+      text: Quick start
+      href: index.html#quick-start
+    articles:
+      text: Guides
+      menu:
+      - text: Study designs
+        href: articles/designs.html
+      - text: A paired study with custom tests
+        href: articles/paired-study.html
+reference:
+- title: Plan and confirm
+  desc: Start here to choose a pilot and run the selected tests.
+  contents:
+  - adaplan
+- title: Specify hypotheses
+  desc: Choose a study design or combine individual tests in one family.
+  contents:
+  - gaussian_test
+  - m_stat
+- title: Shortcuts for a single design
+  desc: Each function calls adaplan() with a test for the specified design.
+  contents:
+  - adaplan_gaussian
+- title: Package overview
+  contents:
+  - adaplan-package
+articles:
+- title: Using AdaPlan
+  navbar: ~
+  contents:
+  - designs
+  - paired-study

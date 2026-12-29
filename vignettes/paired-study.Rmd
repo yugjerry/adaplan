@@ -1,0 +1,207 @@
+---
+title: "From five study questions to one confirmatory split"
+output:
+  rmarkdown::html_vignette:
+    fig_width: 6.6
+    fig_height: 3.7
+vignette: >
+  %\VignetteIndexEntry{From five study questions to one confirmatory split}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE, purl=FALSE}
+knitr::opts_chunk$set(comment = NA)
+```
+
+Suppose 240 participants each complete two sessions.
+We want to test five hypotheses about changes in performance, response rates and agreement between measurements.
+All five tests will use the same participants for confirmation.
+
+A small pilot can let many weak hypotheses through, making the correction for multiple tests more stringent.
+A large pilot leaves fewer participants for confirmation.
+In this example, AdaPlan uses 48 participants to select four hypotheses and tests them on the remaining 192.
+All measurements in this example are simulated.
+
+## Keeping both sessions together
+
+Each row contains all measurements from one independent participant.
+The rows are already in random order.
+
+```{r study-data}
+library(adaplan)
+set.seed(26)
+n <- 240
+study <- data.frame(
+  before = rnorm(n),
+  time_change = rnorm(n, -0.12),
+  responded = rbinom(n, 1, 0.55),
+  marker = rnorm(n),
+  control = rnorm(n, -0.15)
+)
+study$after <- study$before + rnorm(n, 0.25)
+study$followup <- 0.30 * study$marker + rnorm(n)
+```
+
+Before examining the outcomes, choose the unit of analysis, hypotheses, null values, transformations, row order and candidate pilot sizes.
+To permute the rows, use `shuffle = TRUE` with a prespecified seed.
+Every score must be observed, because a missing score raises an error.
+
+## Five hypotheses, one family
+
+| Hypothesis | Question | Statistic |
+| --- | --- | --- |
+| `gain` | Is the average gain positive? | Each participant contributes one after-minus-before difference as an M score. |
+| `faster` | Does completion time decrease on average? | The alternative is a negative mean change in time. |
+| `response` | Does the response probability exceed one half? | A binary indicator serves as the planning score. Independent Bernoulli responses with a common probability permit exact binomial confirmation. |
+| `concordance` | Do the marker and follow-up tend to rank participants in the same order? | A symmetric U kernel estimates Kendall's tau-a. Each pair contributes +1 for agreement, −1 for disagreement or 0 for a tie. |
+| `control` | Is the mean control measurement positive? | The score is the control measurement itself. |
+
+```{r study-tests}
+tests <- list(
+  gain = m_stat(function(d) d$after - d$before),
+  faster = m_stat("time_change", alternative = "less"),
+  response = m_stat("responded", null = 0.5,
+    confirm = function(d, null, alternative) {
+      binom.test(sum(d$responded), nrow(d), p = null, alternative = alternative)
+    }),
+  concordance = u_stat(function(a, b) {
+    sign((a$marker - b$marker) * (a$followup - b$followup))
+  }),
+  control = m_stat("control")
+)
+```
+
+Each callback receives only the data for its current block.
+Use just those rows and prespecified constants, without referring back to the original table.
+Return one score per row for an M-statistic or one kernel value per tuple in the current batch for a U-statistic.
+A custom confirmation function must return a raw one-sided p-value or an `htest` with the requested direction.
+
+The prior pools centered effects from all usable hypotheses, including outcomes that failed screening.
+For outcomes measured in different units, choose a meaningful `scale` in advance to divide both the effect and its planning scales by the same factor.
+For example, `m_stat("time_change", alternative = "less", scale = 60)` converts seconds to minutes for planning.
+The reported estimate stays in seconds.
+
+## Reading the stopping decision
+
+The pilot starts with a warm-up of 24 participants and grows in blocks of 12 up to 120.
+This schedule reserves at least 120 participants for confirmation.
+We set the family-wise error target to 5% and use the default screening threshold of 0.75.
+
+```{r study-fit}
+fit <- adaplan(study, tests, grid = seq(24, 120, by = 12),
+               alpha = 0.05, seed = 77)
+print(fit)
+print(fit$checkpoints, digits = 4)
+```
+
+AdaPlan makes no stopping decision on the warm-up pilot.
+At 36 participants, the best prediction from a later fixed split (`lookahead`) exceeds the predicted number of discoveries from stopping immediately (`D_hat`).
+AdaPlan can therefore continue without computing `rollout`, which appears as `NA`.
+
+At 48 participants, stopping looks better than committing to a later split.
+AdaPlan now simulates another block from the pilot model to estimate the value of waiting one more step before deciding.
+The simulated block leaves the real confirmation rows untouched.
+The vertical line marks the chosen pilot size.
+
+```{r path, fig.alt="The pilot grows twice. At 48 participants the estimate for stopping exceeds both continuation values."}
+plot(fit)
+```
+
+At checkpoint `r fit$stop_index`, the prediction for stopping exceeds both continuation estimates.
+Of the original 240 participants, `r fit$pilot` contribute to planning and `r length(fit$confirm_rows)` to confirmation.
+
+## Interpreting the results
+
+```{r study-results}
+print(fit$results[c("hypothesis", "selected", "p_adjusted", "rejected", "status")])
+```
+
+Four hypotheses pass the screen, giving each a raw p-value cutoff of `r fit$cutoff`.
+Gain, faster completion and concordance pass confirmation.
+The exact binomial p-value for response exceeds the cutoff.
+The control fails screening, so it has no confirmatory estimate or p-value.
+
+The t-tests are exact for independent Gaussian scores and approximate for general scores.
+The U-statistic uses a large-sample normal approximation.
+For a kernel of degree $d$, first average the kernel contributions for each participant.
+Multiply the sample SD of those averages by $d$ and divide by the square root of the number of participants to estimate the standard error.
+
+Family-wise error control requires p-values that are valid conditional on the pilot at every possible split.
+
+## Calculating the p-value for gain
+
+The row indices refer to the original table, including when shuffling is enabled.
+For gain, a one-sided t-test on the paired differences reproduces the reported p-value when applied to the same confirmation rows.
+
+```{r study-gain}
+stopifnot(!length(intersect(fit$pilot_rows, fit$confirm_rows)))
+held <- study[fit$confirm_rows, , drop = FALSE]
+i <- match("gain", fit$results$hypothesis)
+if (fit$results$selected[i]) {
+  direct <- t.test(held$after - held$before, alternative = "greater")
+  stopifnot(isTRUE(all.equal(direct$p.value, fit$results$p_value[i])))
+}
+```
+
+Use `fit$specifications` for the prespecified settings and `fit$pilot_results` for the final screening estimates.
+
+## Other study designs
+
+For many outcomes with known unit variance, use one named test per measurement.
+This synthetic example has 100 measurements, of which the first eight have positive population means.
+
+```{r many}
+set.seed(120)
+y <- matrix(rnorm(400 * 100), 400, 100)
+colnames(y) <- paste0("endpoint_", seq_len(ncol(y)))
+y[, 1:8] <- y[, 1:8] + 0.20
+y[, 9:100] <- y[, 9:100] - 0.25
+means <- adaplan(y, mean_tests(colnames(y), known_sd = 1), seed = 42)
+means$pilot
+subset(means$results, rejected, select = c(hypothesis, p_adjusted))
+```
+
+For matched sensitivity analyses, supply ordered paired differences and a fixed sensitivity bound.
+The first 20 pairs form the warm-up pilot.
+The sign of the mean difference in the warm-up pilot sets the direction for each outcome, and the stopping decisions begin at the next pilot size.
+Choose the Huber clip independently of the outcomes.
+The signed-rank test requires nonzero differences without ties in absolute value.
+
+```{r matched}
+set.seed(31)
+pairs <- data.frame(speed = rnorm(200, -0.65), accuracy = rnorm(200, 0.55))
+matched <- adaplan(pairs, list(
+  speed = huber_test("speed", clip = 1, gamma = 1.25),
+  accuracy = signed_rank_test("accuracy", gamma = 1.25)
+), seed = 22)
+matched
+```
+
+See `?m_stat` for the inputs and return values of custom score functions and `?adaplan` for the output fields.
+
+## Large U-statistics
+
+For a degree-two kernel on 5,000 rows, direct enumeration would visit 12,497,500 pairs in one block.
+AdaPlan processes tuples in batches and limits enumeration to ten million tuples per test per possible block.
+When an exact formula is available, use `projection` to return each row’s mean kernel contribution on its original scale.
+For example, the average of the squared difference divided by two over distinct pairs is the sample variance.
+For row $i$, summing over all other rows gives an equivalent expression based on centered observations.
+
+```{r variance}
+variance_test <- u_stat(null = 1, projection = function(d) {
+  z <- d$value - mean(d$value)
+  n <- length(z)
+  (n * z^2 + sum(z^2)) / (2 * (n - 1))
+})
+```
+
+The two implementations should yield the same estimate and standard error on a fixed split.
+
+```{r compare-projection}
+toy <- data.frame(value = rep(-5:5, 4))
+direct <- u_stat(function(a, b) (a$value - b$value)^2 / 2, null = 1)
+fit1 <- adaplan(toy, list(variance = direct), grid = 22)
+fit2 <- adaplan(toy, list(variance = variance_test), grid = 22)
+stopifnot(isTRUE(all.equal(fit1$results, fit2$results)))
+```
